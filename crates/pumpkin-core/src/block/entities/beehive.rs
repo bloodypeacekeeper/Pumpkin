@@ -1091,6 +1091,12 @@ mod tests {
         assert!(hive.is_empty());
 
         let diagonal = pos.north().east().up();
+        // Fire with nothing to stand on is removed as soon as it is placed.
+        world.set_block_state(
+            &diagonal.down(),
+            Block::STONE.default_state.id,
+            BlockFlags::UPDATE_KNOWN_SHAPE,
+        );
         world.set_block_state(
             &diagonal,
             Block::FIRE.default_state.id,

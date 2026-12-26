@@ -181,6 +181,28 @@ impl BlockBehaviour for FireBlock {
             return;
         }
 
+        // `BaseFireBlock.onPlace`: fire that can't survive here is removed straight away.
+        if args.old_state_id.to_block() != args.block
+            && !self.can_place_at(CanPlaceAtArgs {
+                server: None,
+                world: Some(args.world),
+                block_accessor: args.world.as_ref(),
+                block: args.block,
+                state: args.block.default_state,
+                position: args.position,
+                direction: None,
+                player: None,
+                place_context: None,
+            })
+        {
+            args.world.set_block_state(
+                args.position,
+                Block::AIR.default_state.id,
+                BlockFlags::NOTIFY_ALL,
+            );
+            return;
+        }
+
         args.world.schedule_block_tick(
             args.block,
             *args.position,
@@ -250,11 +272,7 @@ impl BlockBehaviour for FireBlock {
             player: None,
             place_context: None,
         }) {
-            world.set_block_state(
-                pos,
-                Block::AIR.default_state.id,
-                BlockFlags::NOTIFY_NEIGHBORS,
-            );
+            world.set_block_state(pos, Block::AIR.default_state.id, BlockFlags::NOTIFY_ALL);
             return;
         }
 
@@ -282,11 +300,7 @@ impl BlockBehaviour for FireBlock {
         if !infiniburn && Self::is_near_rain(world.as_ref(), pos) {
             let rain_chance = 0.2 + (age as f32) * 0.03;
             if rand::random::<f32>() < rain_chance {
-                world.set_block_state(
-                    pos,
-                    Block::AIR.default_state.id,
-                    BlockFlags::NOTIFY_NEIGHBORS,
-                );
+                world.set_block_state(pos, Block::AIR.default_state.id, BlockFlags::NOTIFY_ALL);
                 return;
             }
         }
@@ -448,7 +462,7 @@ impl BlockBehaviour for FireBlock {
                                 world.set_block_state_if(
                                     &offset_pos,
                                     new_state_id,
-                                    BlockFlags::NOTIFY_NEIGHBORS,
+                                    BlockFlags::NOTIFY_ALL,
                                     |id| id == target_state_id,
                                 );
                             }
@@ -456,6 +470,37 @@ impl BlockBehaviour for FireBlock {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TestServer;
+    use pumpkin_world::chunk::ChunkData;
+
+    #[tokio::test]
+    async fn fire_that_cannot_survive_is_removed_on_place() {
+        let server = TestServer::new();
+        let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+        let door = BlockPos::new(5, 64, 5);
+        world
+            .level
+            .loaded_chunks
+            .insert(door.chunk_position(), ChunkData::empty_sync(0, 0));
+        world.set_block_state(&door, Block::OAK_DOOR.default_state.id, BlockFlags::empty());
+        let stone = BlockPos::new(8, 64, 5);
+        world.set_block_state(&stone, Block::STONE.default_state.id, BlockFlags::empty());
+
+        // Lava ignites doors, but a door neither holds fire up nor feeds it.
+        for (fire, survives) in [(door.up(), false), (door.west(), false), (stone.up(), true)] {
+            world.set_block_state(&fire, Block::FIRE.default_state.id, BlockFlags::NOTIFY_ALL);
+            assert_eq!(
+                world.get_block(&fire) == &Block::FIRE,
+                survives,
+                "fire at {fire:?}"
+            );
         }
     }
 }
